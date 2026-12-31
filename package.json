@@ -1,0 +1,10 @@
+{
+  "name": "same-roof",
+  "version": "0.1.0",
+  "description": "同一屋檐:单机探索叙事游戏原型(第一周)",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.js",
+    "test": "node --test test/*.test.js"
+  }
+}

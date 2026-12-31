@@ -74,7 +74,7 @@ function draw() {
   drawPerson(s.player.x, s.player.y, '#f2f2f2', '你', false, true);
   // 昼夜
   const h = s.minute / 60;
-  const dark = h < 6 ? 0.45 : h < 8 ? 0.45 - (h - 6) * 0.2 : h < 17 ? 0 : h < 20 ? (h - 17) * 0.1 : 0.3 + Math.min(0.15, (h - 20) * 0.04);
+  const dark = h < 6 ? 0.35 : h < 8 ? 0.35 - (h - 6) * 0.17 : h < 17 ? 0 : h < 20 ? (h - 17) * 0.1 : 0.3 + Math.min(0.15, (h - 20) * 0.04);
   if (dark > 0) {
     ctx.fillStyle = `rgba(8,10,28,${dark})`;
     ctx.fillRect(0, 0, 960, 540);
@@ -100,7 +100,7 @@ function renderHud() {
   const goal = s.day <= 5
     ? `目标:周五 22:00 前提交晋升材料 · 方案完成度 ${s.progress}%`
     : s.day === 6 ? '结果已公布。这个周末还有些事没了结。' : '今天是最后一天。';
-  hud.innerHTML = `<b>${G.clockText(s)}</b>${s.fast ? '  ⏩' : ''}<br><span style="color:#aab">${goal}</span>`;
+  hud.innerHTML = `<b>${G.clockText(s)}</b>${s.fast ? '  ⏩' : ''}  <span style="color:#9c9">精力 ${s.energy}</span><br><span style="color:#aab">${goal}</span>`;
   const t = s.mode === 'play' ? G.nearest(s) : null;
   promptEl.style.display = t ? 'block' : 'none';
   promptEl.textContent = t ? G.promptText(s, t) : '';
@@ -144,7 +144,7 @@ function renderModal() {
     panel.innerHTML = `<h2>日记</h2><div class="log" style="max-height:360px">${items}</div><div class="row"><span class="mood">日记只记录你做了什么,不评判。</span><button data-act="close">合上</button></div>`;
   } else {
     const ch = m.choices.map((c) => `<button class="choice" data-choice="${c.id}">${c.label}${c.desc ? `<small>${c.desc}</small>` : ''}</button>`).join('');
-    panel.innerHTML = `<h2>${m.title}</h2><p>${m.text}</p>${ch}`;
+    panel.innerHTML = `<h2>${m.title}</h2><p>${m.text.replace(/\n/g, '<br>')}</p>${ch}`;
   }
   panel.classList.remove('hidden');
 }
@@ -153,7 +153,7 @@ function renderEnding() {
   const e = s.ending;
   const secs = e.sections.map((x) => `<div class="end-sec"><b>${x.title}</b><br>${x.text}</div>`).join('');
   const vals = Object.entries(e.values).map(([k, v]) => `${VALUE_NAMES[k]} ${v}`).join(' · ');
-  panel.innerHTML = `<h2>${e.title}</h2>${secs}<div class="mood">这一周的你:${vals}</div><div class="row"><span class="mood">没有标准答案。换一种活法再来一次,邻居们会不一样。</span><button data-act="restart">再来一周</button></div>`;
+  panel.innerHTML = `<h2>${e.title}</h2>${secs}<div class="end-sec"><b>这一周你做过的事</b><div class="log" style="max-height:150px">${s.log.map((e) => `<p><span class="mood">${DAY_NAMES[e.day]}</span> ${e.text}</p>`).join('')}</div></div><div class="mood">这一周的你:${vals}</div><div class="row"><span class="mood">没有标准答案。换一种活法再来一次,邻居们会不一样。</span><button data-act="restart">再来一周</button></div>`;
   panel.classList.remove('hidden');
 }
 
@@ -220,7 +220,7 @@ function start(state) {
   title.classList.add('hidden');
   panelKey = '';
 }
-$('btn-new').onclick = () => start(G.newGame());
+$('btn-new').onclick = () => { const g = G.newGame(); G.showIntro(g); start(g); };
 $('btn-continue').onclick = () => start(G.load() || G.newGame());
 if (G.hasSave()) $('btn-continue').classList.remove('hidden');
 requestAnimationFrame(frame);

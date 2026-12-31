@@ -182,7 +182,7 @@ test('工作推进完成度,第五天出现提交菜单', () => {
   const lap = OBJECTS.find((o) => o.id === 'laptop');
   goto(s, lap.x, lap.y);
   G.interact(s);
-  assert.equal(s.progress, 10);
+  assert.equal(s.progress, G.workGain(0));
   G.chooseModal(s, 'ok');
   setTime(s, 5, 10);
   G.interact(s);
@@ -283,4 +283,73 @@ test('第七天 18:30 后可以上床结束这一周', () => {
   goto(s2, bed.x, bed.y);
   G.interact(s2);
   assert.equal(s2.mode, 'modal');
+});
+
+test('精力:不足时无法工作,吃饭每天最多恢复两次', () => {
+  const s = G.newGame();
+  const lap = OBJECTS.find((o) => o.id === 'laptop');
+  const stove = OBJECTS.find((o) => o.id === 'stove');
+  goto(s, lap.x, lap.y);
+  s.energy = 10;
+  G.interact(s);
+  assert.equal(s.progress, 0);
+  G.chooseModal(s, 'ok');
+  s.energy = 0;
+  goto(s, stove.x, stove.y);
+  for (let i = 0; i < 3; i++) { G.interact(s); G.chooseModal(s, 'ok'); }
+  assert.equal(s.energy, 30);
+});
+
+test('只靠工作需要 9 次才能超过林舒,而一天最多约 3 次', () => {
+  let p = 0, n = 0;
+  while (p <= 65) { p += G.workGain(p); n++; }
+  assert.equal(n, 9);
+  assert.ok(Math.floor(100 / G.WORK_COST) <= 3);
+});
+
+test('真实交互路线:温和对待陈野与苏然,可以走到「一起去」', () => {
+  const s = G.newGame();
+  setTime(s, 1, 12);
+  talk(s, 'chen', 'gentle', 'greet');
+  setTime(s, 2, 12); s.day = 2;
+  talk(s, 'chen', 'gentle', 'greet', 'housework');
+  assert.equal(s.rel.chen.trust >= 2, true);
+  talk(s, 'chen', 'gentle', 'couple', 'fear');
+  assert.ok(G.know(s, 'player', 's_chen_offer'));
+  assert.ok(G.know(s, 'player', 's_chen_fear'));
+  talk(s, 'chen', 'gentle', 'advise_go');
+  assert.ok(s.flags.chen_leaning_go);
+  s.day = 3;
+  talk(s, 'su', 'gentle', 'relay');
+  assert.ok(s.flags.su_knows_fear);
+  s.day = 7; s.minute = 16 * 60;
+  talk(s, 'chen', 'gentle', 'send_off');
+  while (s.mode !== 'ended') G.advanceMinutes(s, 30);
+  assert.equal(s.ending.outcome, 'together');
+});
+
+test('真实交互路线:附和「她该让一让」并劝她留下,不会走到「一起去」', () => {
+  const s = G.newGame();
+  s.knows.player.push('s_chen_offer');
+  talk(s, 'chen', 'gentle', 'side_him');
+  s.day = 3;
+  talk(s, 'su', 'hard', 'suggest_stay');
+  while (s.mode !== 'ended') G.advanceMinutes(s, 30);
+  assert.notEqual(s.ending.outcome, 'together');
+  assert.equal(s.ending.outcome, 'apart');
+});
+
+test('偷看草稿获得进度,代价是公平值下降并留下被发现的后果', () => {
+  const s = G.newGame();
+  setTime(s, 3, 16);
+  G.advanceMinutes(s, 40);
+  s.flags.key_day = 3;
+  const draft = OBJECTS.find((o) => o.id === 'draft_lin');
+  goto(s, draft.x, draft.y);
+  G.interact(s);
+  assert.equal(s.progress, 8);
+  assert.equal(s.values.fairness, -2);
+  G.chooseModal(s, 'ok');
+  G.endOfDay(s, true);
+  assert.ok(s.flags.lin_suspects);
 });

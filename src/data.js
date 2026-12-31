@@ -165,6 +165,15 @@ const TOPICS = {
       }, '林舒'),
     },
     {
+      id: 'bias',
+      label: '问她:公司怎么看“请假”这件事',
+      cond: (s) => s.flags.lin_told_mother && !s.flags.lin_bias_known && s.day <= 5 && !s.flags.lin_found,
+      run: (s, t) => pick(t, {
+        gentle: ['“上次会上,他说晋升看‘能全情投入的人’。”她苦笑。“他看的其实是谁一直在线。照顾家人的人,在他眼里就是投入不够。”', { trust: 1, close: 1, flags: { lin_bias_known: true }, v: { care: 1 } }],
+        frank: ['“你觉得这公平吗?”她看着你。“我一个下午的缺席,和你一个下午的缺席,在他那里不是一回事。”', { trust: 1, flags: { lin_bias_known: true }, v: { fairness: 1 } }],
+      }, '林舒'),
+    },
+    {
       id: 'feedback',
       label: '请她看看你的方案',
       cond: (s) => s.progress >= 30 && !s.flags.lin_feedback && s.day <= 5 && !s.flags.lin_found,
@@ -228,6 +237,26 @@ const TOPICS = {
       },
     },
     {
+      id: 'housework',
+      label: '聊聊家务和钱的事',
+      cond: (s) => s.day >= 2 && !s.flags.chen_talked_money,
+      run: (s, t) => pick(t, {
+        gentle: ['“她赚得比我多。”他挠挠头。“我妈在电话里问我,谁做饭谁洗衣。我说我做,她就说‘那你像什么样子’。”', { trust: 1, close: 1, flags: { chen_talked_money: true } }],
+        frank: ['“你是想说我吃软饭?”他的脸红了一下。过一会儿他自己笑了:“……也许我自己就是这么想的。”', { close: 1, flags: { chen_talked_money: true }, v: { honesty: 1 } }],
+        hard: ['“钱的事,轮不到你问。”', { trust: -1 }],
+      }, '陈野'),
+    },
+    {
+      id: 'send_off',
+      label: '问他:苏然今天要走了,你想好了吗',
+      cond: (s) => s.day === 7 && s.minute < 18 * 60 && !s.flags.talked_before_leave,
+      run: (s, t) => pick(t, {
+        gentle: ['他看着画板,许久才说:“我想去告诉她。”他把笔放下了。', { flags: { talked_before_leave: true }, trust: 1 }],
+        frank: ['“别等到她下楼才说。”他深吸一口气,站了起来。', { flags: { talked_before_leave: true }, v: { honesty: 1 } }],
+        hard: ['“你有完没完?”他把门推上了。', { trust: -1 }],
+      }, '陈野'),
+    },
+    {
       id: 'fear',
       label: '问他真正担心的是什么',
       cond: (s) => has(s, 'player', 's_chen_offer') && !has(s, 'player', 's_chen_fear'),
@@ -235,7 +264,7 @@ const TOPICS = {
         const tr = s.rel.chen.trust;
         const reveal = ['他沉默了很久。“我爸说,男人不能跟着女人走。我嘴上说不信,心里……怕别人说我靠她养。”', { trust: 1, close: 2, learn: ['s_chen_fear'], v: { care: 1 } }];
         return pick(t, {
-          gentle: tr >= 2 ? reveal : ['“这个你别问了。”他摇头。', {}],
+          gentle: tr >= 2 || s.flags.chen_talked_money ? reveal : ['“这个你别问了。”他摇头。', {}],
           frank: tr >= 3 ? reveal : ['“你问得太多了。”', { trust: -1 }],
           hard: ['“你是想看我出丑?”他转过身。', { trust: -2 }],
         }, '陈野');
@@ -284,6 +313,25 @@ const TOPICS = {
         gentle: ['“我不想硬拉他走。我想他自己愿意。”她叹气。“可他什么都不说。”', { trust: 1, close: 1 }],
         frank: ['“你想要的和他想要的,都该被认真对待。”苏然盯着你,点了点头。', { trust: 1, v: { fairness: 1 } }],
         hard: ['“你是想教我怎么做?”她皱了眉。', { trust: -1 }],
+      }, '苏然'),
+    },
+    {
+      id: 'career',
+      label: '聊聊她的工作',
+      cond: (s) => s.day >= 3 && !s.flags.su_talked,
+      run: (s, t) => pick(t, {
+        gentle: ['“我一直是项目里唯一的女工程师。”她说。“被问最多的是‘什么时候安定下来’,没人问我想做什么。”', { trust: 1, close: 1, flags: { su_talked: true }, v: { care: 1 } }],
+        frank: ['“你是不是也觉得,我该先稳住家里?”她直接问。你没有马上回答。她说:“谢谢你没有马上说‘是’。”', { trust: 1, flags: { su_talked: true }, v: { honesty: 1 } }],
+        hard: ['“男人会被问这些吗?”她看着你。你答不上来。', { trust: -1, flags: { su_talked: true } }],
+      }, '苏然'),
+    },
+    {
+      id: 'farewell',
+      label: '临走前,劝她和陈野当面把话说开',
+      cond: (s) => s.day === 7 && s.minute < 18 * 60 && !s.flags.talked_before_leave_su,
+      run: (s, t) => pick(t, {
+        gentle: ['“好。”苏然点头。“我也不想带着没说完的话走。”', { flags: { talked_before_leave: true, talked_before_leave_su: true }, trust: 1, v: { care: 1 } }],
+        frank: ['“你们俩都在等对方先开口。总得有一个人先说。”她笑了一下,眼眶有点红。', { flags: { talked_before_leave: true, talked_before_leave_su: true }, v: { honesty: 1 } }],
       }, '苏然'),
     },
     {
@@ -454,7 +502,7 @@ export const OBJECTS = [
       return {
         title: '抽屉',
         text: '抽屉里压着一叠医院缴费单和一张护工排班表,日期是这一周,患者姓名那一栏写着她母亲的名字。你突然明白了她为什么下午总不在。',
-        fx: { learn: ['s_lin_mother'], ...SEARCH_NOTE, flags: { searched_lin: true }, log: '你翻了林舒的抽屉。', time: 10 },
+        fx: { learn: ['s_lin_mother'], ...SEARCH_NOTE, flags: { searched_lin: true }, log: '你翻了林舒的抽屉。', time: 10, energy: -3 },
       };
     },
   },
@@ -507,16 +555,18 @@ export const OBJECTS = [
     act: (s, ctx) => {
       const who = ctx.present.filter((id) => ctx.locOf(id) === 'kitchen');
       const key = 'cook_' + s.day;
+      const meals = s.used['meal_' + s.day] || 0;
+      const gain = meals < 2 ? 15 : 0;
       if (who.length && !s.used[key + who[0]]) {
         const id = who[0];
         const n = NPC_INFO[id].name;
         return {
           title: '厨房',
           text: `你煮了一锅面。${n}端着碗坐到你旁边,两人聊了点无关紧要的事,气氛放松下来。`,
-          fx: { time: 30, npc: id, close: 1, trust: 1, usedKey: key + id },
+          fx: { time: 30, npc: id, close: 1, trust: 1, usedKey: key + id, energy: gain, meal: true },
         };
       }
-      return { title: '厨房', text: '你煮了一碗面,安安静静吃完。', fx: { time: 30 } };
+      return { title: '厨房', text: gain ? '你煮了一碗面,安安静静吃完。' : '你今天已经吃过两顿了,没什么胃口。', fx: { time: 30, energy: gain, meal: true } };
     },
   },
   {
@@ -525,7 +575,7 @@ export const OBJECTS = [
     act: (s) => ({
       title: '楼梯间的窗',
       text: s.day === 7 && s.minute >= 17.5 * 60 ? '楼下停着一辆出租车。有人在等。' : '窗外是对街的灯光。你想了想这一周发生的事。',
-      fx: { time: 20 },
+      fx: { time: 20, energy: 5 },
     }),
   },
 ];
@@ -628,5 +678,6 @@ export function chenSuOutcome(s) {
   if (f.pushed_su_stay) sc -= 2;
   if (f.su_wavers) sc -= 1;
   if (s.rel.chen.trust >= 3) sc += 1;
+  if (f.talked_before_leave) sc += 1;
   return sc >= 3 ? 'together' : sc >= 1 ? 'distance' : 'apart';
 }

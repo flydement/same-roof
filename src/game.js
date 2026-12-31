@@ -26,6 +26,7 @@ export function newGame() {
     knows: { player: [], lin: [], chen: [], su: [], zhou: [] },
     told: [],
     progress: 0,
+    energy: 100,
     log: [],
     used: {},
     fired: {},
@@ -41,6 +42,17 @@ export function newGame() {
   placeNpcs(s);
   addLog(s, '搬进这栋老公寓的第一周。周五晚上要交晋升材料,隔壁的林舒是你的竞争对手。');
   return s;
+}
+
+
+/** 新游戏开场说明(由界面层在开始时调用)。 */
+export function showIntro(s) {
+  s.mode = 'modal';
+  s.modal = {
+    kind: 'info', title: '搬进来的第一周',
+    text: '你刚搬进这栋老公寓。周五 22:00 前要交晋升材料,隔壁的林舒是你的竞争对手,同一个名额。\n\n你每天的精力有限:工作、交谈、翻找都会消耗,睡觉和吃东西能恢复。你不可能同时做完所有事。\n\n没有对错评分。你在这一周里做的事,人们会看到、记住。',
+    choices: [{ id: 'ok', label: '开始', desc: '' }],
+  };
 }
 
 /* ---------- 工具 ---------- */
@@ -229,6 +241,7 @@ export function endOfDay(s, sleep) {
   }
   s.day += 1;
   s.minute = sleep ? START_MIN : 9 * 60;
+  s.energy = sleep ? 100 : 60;
   s.acc = 0;
   s.dlg = null;
   s.modal = null;
@@ -290,6 +303,7 @@ const EVENTS = [
   { id: 'result', day: 6, at: 8 * 60, run: announce },
   { id: 'lin_found', day: 6, at: 12 * 60, run: linFound },
   { id: 'su_leave', day: 7, at: 18 * 60, run: suLeave },
+  { id: 'lin_note', day: 7, at: 12 * 60, run: linNote },
 ];
 
 function fireEvents(s) {
@@ -354,6 +368,13 @@ function linFound(s) {
   toast(s, '隔壁的门被关得很响。林舒看到了那句附言。');
 }
 
+function linNote(s) {
+  if (s.flags.lin_found || s.rel.lin.trust < 3) return;
+  const t = s.flags.lin_told_mother ? '门缝里塞进来一张纸条:“谢谢你这周问起我妈。”' : '门缝里塞进来一张纸条:“这周谢谢你。下次一起吃饭?”';
+  addLog(s, t);
+  toast(s, t);
+}
+
 function suLeave(s) {
   s.flags.chenSu = chenSuOutcome(s);
   const t = { together: '陈野拖着行李箱,跟着苏然一起下了楼。', distance: '苏然一个人拖着箱子下了楼。陈野站在楼梯口没动。', apart: '苏然一个人走了。陈野没有下楼。' }[s.flags.chenSu];
@@ -384,7 +405,9 @@ export function applyFx(s, npcId, fx = {}) {
     addLog(s, `你把「${SECRETS[sid].title}」告诉了周姨。`);
   }
   if (fx.progress) s.progress = clamp(s.progress + fx.progress, 0, 100);
+  if (fx.energy) s.energy = clamp(s.energy + fx.energy, 0, 100);
   if (fx.usedKey) s.used[fx.usedKey] = true;
+  if (fx.meal) s.used['meal_' + s.day] = (s.used['meal_' + s.day] || 0) + 1;
   if (fx.log) addLog(s, fx.log);
 }
 
@@ -458,16 +481,22 @@ export function interact(s) {
   }
 }
 
+export const WORK_COST = 30;
+export const workGain = (p) => Math.max(3, Math.round(10 - p / 15));
+
 function doWork(s) {
   if (s.progress >= 100) return showInfo(s, '电脑', '方案已经改到无可再改。');
+  if (s.energy < WORK_COST) return showInfo(s, '电脑', '你太累了,盯着屏幕一个字也写不下去。去睡一觉,或者先吃点东西。');
   const lines = [
     '你打开文档,把思路一条条理清楚。',
-    '你重写了第二部分。比上一版顺多了。',
+    '你重写了第二部分,比上一版顺多了。',
     '你把数据补齐,并配上了图。',
     '你反复推敲措辞,删掉了三分之一。',
   ];
-  s.progress = clamp(s.progress + 10, 0, 100);
-  showInfo(s, '电脑', `${lines[Math.floor(s.progress / 25) % lines.length]}(完成度 ${s.progress}%)`);
+  const gain = workGain(s.progress);
+  s.progress = clamp(s.progress + gain, 0, 100);
+  s.energy = clamp(s.energy - WORK_COST, 0, 100);
+  showInfo(s, '电脑', `${lines[Math.floor(s.progress / 25) % lines.length]}(完成度 ${s.progress}%,精力 ${s.energy})`);
   advanceMinutes(s, 60);
 }
 
@@ -528,7 +557,7 @@ export function say(s, topicId) {
   const label = topicsFor(s, d.npc).find((t) => t.id === topicId);
   d.lines.push({ you: true, text: `(${toneLabel(d.tone)})${label ? label.label : ''}` });
   d.lines.push(text);
-  applyFx(s, d.npc, fx);
+  applyFx(s, d.npc, { energy: -4, ...fx });
   advanceMinutes(s, fx.time ?? 10);
   if (s.dlg !== d) return; // 日期翻页后对话被清掉
 }

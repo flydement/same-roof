@@ -1,13 +1,14 @@
 // 游戏逻辑(无 DOM 依赖,可在 Node 中测试)。
 import * as World from './world.js';
 import {
-  NPC_INFO, NPC_IDS, SECRETS, schedule, OBJECTS, topicsFor, runTopic,
-  openingLine, submitOptions, buildEnding, chenSuOutcome, DAY_NAMES,
+  NPC_INFO, NPC_IDS, SECRETS, schedule, objectsOf, topicsFor, runTopic,
+  openingLine, DAY_NAMES, CHAPTERS, chapterOf, rosterOf,
 } from './data.js';
+import { clamp } from './shared.js';
+import { buildFinal } from './final.js';
 
 export const SEC_PER_MIN = 0.4; // 现实 0.4 秒 = 游戏 1 分钟
 export const START_MIN = 7 * 60;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const NPC_SPEED = 90;
 const PLAYER_SPEED = 150;
 const SAVE_KEY = 'same-roof-save-v1';
@@ -15,6 +16,7 @@ const SAVE_KEY = 'same-roof-save-v1';
 export function newGame() {
   const s = {
     mode: 'play', // play | dialogue | modal | ended
+    chapter: 1,
     day: 1,
     minute: START_MIN,
     acc: 0,
@@ -23,10 +25,12 @@ export function newGame() {
     rel: {},
     values: { honesty: 0, loyalty: 0, fairness: 0, selfish: 0, care: 0 },
     flags: {},
-    knows: { player: [], lin: [], chen: [], su: [], zhou: [] },
+    knows: { player: [] },
     told: [],
     progress: 0,
     energy: 100,
+    money: 5000,
+    summaries: [],
     log: [],
     used: {},
     fired: {},
@@ -37,6 +41,7 @@ export function newGame() {
   };
   for (const id of NPC_IDS) {
     s.rel[id] = { trust: 0, close: 0, debt: 0 };
+    s.knows[id] = [];
     s.npcs[id] = { id, x: 0, y: 0, loc: 'out', dest: 'out', path: [], visible: false, exit: false };
   }
   placeNpcs(s);
@@ -45,14 +50,10 @@ export function newGame() {
 }
 
 
-/** 新游戏开场说明(由界面层在开始时调用)。 */
+/** 章节开场说明(由界面层在开始新游戏时调用)。 */
 export function showIntro(s) {
-  s.mode = 'modal';
-  s.modal = {
-    kind: 'info', title: '搬进来的第一周',
-    text: '你刚搬进这栋老公寓。周五 22:00 前要交晋升材料,隔壁的林舒是你的竞争对手,同一个名额。\n\n你每天的精力有限:工作、交谈、翻找都会消耗,睡觉和吃东西能恢复。你不可能同时做完所有事。\n\n没有对错评分。你在这一周里做的事,人们会看到、记住。',
-    choices: [{ id: 'ok', label: '开始', desc: '' }],
-  };
+  const ch = chapterOf(s);
+  showInfo(s, ch.title, ch.intro(s));
 }
 
 /* ---------- 工具 ---------- */
@@ -80,13 +81,15 @@ export function playerLoc(s) {
 }
 
 /* ---------- 门锁 ---------- */
-// 林舒、陈野、周姨的房间,房主不在里面时上锁;周姨借出的钥匙当天可开林舒、陈野家。
+// 房主不在里面时上锁;房主不在本章名单里表示空房。周姨借出的钥匙当天可开林舒、陈野、江黎的门。
+const OWNER = { lin: 'lin', chen: 'chen', zhou: 'zhou', stair: 'jiang' };
 export function isLocked(s, locId) {
-  if (!['lin', 'chen', 'zhou'].includes(locId)) return false;
-  const owner = locId;
+  const owner = OWNER[locId];
+  if (!owner) return false;
+  if (!rosterOf(s).includes(owner)) return false;
   if (npcLoc(s, owner) === locId) return false;
   if (locId === 'chen' && npcLoc(s, 'su') === 'chen') return false;
-  if (s.flags.key_day === s.day && (locId === 'lin' || locId === 'chen')) return false;
+  if (s.flags.key_day === s.day && locId !== 'zhou') return false;
   return true;
 }
 const blockedFor = (s) => (locId) => {
@@ -118,7 +121,7 @@ function planPath(n, from, to) {
 function placeNpcs(s) {
   for (const id of NPC_IDS) {
     const n = s.npcs[id];
-    const want = schedule(id, s.day, s.minute, s.flags);
+    const want = schedule(id, s);
     n.path = [];
     n.exit = false;
     n.dest = want;
@@ -138,7 +141,7 @@ function retarget(s) {
   for (const id of NPC_IDS) {
     const n = s.npcs[id];
     if (n.path.length) continue;
-    const want = schedule(id, s.day, s.minute, s.flags);
+    const want = schedule(id, s);
     if (want === n.loc) continue;
     n.dest = want;
     if (n.loc === 'out') {
@@ -236,12 +239,12 @@ export function tick(s, dt) {
 export function endOfDay(s, sleep) {
   processOvernight(s);
   if (s.day >= 7) {
-    finish(s);
+    chapterEnd(s);
     return;
   }
   s.day += 1;
   s.minute = sleep ? START_MIN : 9 * 60;
-  s.energy = sleep ? 100 : 60;
+  s.energy = sleep ? (chapterOf(s).sleepEnergy ?? 100) : 60;
   s.acc = 0;
   s.dlg = null;
   s.modal = null;
@@ -259,13 +262,48 @@ export function endOfDay(s, sleep) {
   save(s);
 }
 
-function finish(s) {
-  s.flags.chenSu = s.flags.chenSu || chenSuOutcome(s);
-  s.ending = buildEnding(s);
-  s.mode = 'ended';
+function chapterEnd(s) {
+  const ch = chapterOf(s);
+  const sections = ch.summary(s);
+  s.summaries.push({ chapter: s.chapter, title: ch.title, sections });
+  s.dlg = null;
+  if (s.chapter >= CHAPTERS.length - 1) {
+    s.ending = buildFinal(s);
+    s.mode = 'ended';
+    s.modal = null;
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 非浏览器 */ }
+    return;
+  }
+  s.mode = 'modal';
+  s.modal = {
+    kind: 'chapter', title: `${ch.title} · 结束`, sections,
+    choices: [{ id: 'next', label: `进入下一章:${CHAPTERS[s.chapter + 1].title}`, desc: '' }],
+  };
+}
+
+export function startChapter(s, n) {
+  s.chapter = n;
+  s.day = 1;
+  s.minute = START_MIN;
+  s.acc = 0;
+  s.energy = 100;
+  s.progress = 0;
+  s.used = {};
+  s.fired = {};
+  s.told = [];
+  s.toasts = [];
   s.dlg = null;
   s.modal = null;
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 非浏览器 */ }
+  s.mode = 'play';
+  delete s.flags.key_day;
+  s.player.x = 146;
+  s.player.y = 150;
+  const ch = chapterOf(s);
+  if (ch.onStart) ch.onStart(s, API);
+  placeNpcs(s);
+  addLog(s, ch.title);
+  save(s);
+  showIntro(s);
 }
 
 /** 过夜结算:流言扩散、被发现的后果。 */
@@ -296,90 +334,17 @@ function processOvernight(s) {
 }
 
 /* ---------- 事件 ---------- */
-const EVENTS = [
-  { id: 'cue_lin', day: 2, at: 21 * 60, cue: true, text: '林舒家的门缝里传出压低的说话声,像在打电话。' },
-  { id: 'cue_chen', day: 3, at: 21 * 60, cue: true, text: '隔壁传来提高的说话声,有人重重放下了杯子。' },
-  { id: 'deadline', day: 5, at: 22 * 60, run: (s) => { if (!s.flags.submitted) submit(s, 'plain', true); } },
-  { id: 'result', day: 6, at: 8 * 60, run: announce },
-  { id: 'lin_found', day: 6, at: 12 * 60, run: linFound },
-  { id: 'su_leave', day: 7, at: 18 * 60, run: suLeave },
-  { id: 'lin_note', day: 7, at: 12 * 60, run: linNote },
-];
-
 function fireEvents(s) {
-  for (const e of EVENTS) {
+  for (const e of chapterOf(s).events) {
     if (s.fired[e.id] || e.day !== s.day || s.minute < e.at) continue;
     s.fired[e.id] = true;
     if (e.cue) {
       const loc = playerLoc(s);
       if (loc === 'hall' || loc === 'kitchen' || loc === 'stair') toast(s, e.text);
     } else {
-      e.run(s);
+      e.run(s, API);
     }
   }
-}
-
-export function submit(s, choice, auto = false) {
-  const f = s.flags;
-  f.submitted = true;
-  f.submitChoice = choice;
-  if (choice === 'help') {
-    s.progress = Math.max(0, s.progress - 8);
-    f.helped_lin = true;
-    s.rel.lin.trust = clamp(s.rel.lin.trust + 2, -3, 6);
-    s.values.care += 2;
-    addLog(s, '你先花一小时帮林舒检查了她的材料,然后才提交自己的。');
-    advanceMinutes(s, 60);
-  } else if (choice === 'sabotage') {
-    f.sabotaged = true;
-    s.values.selfish += 2;
-    s.values.fairness -= 2;
-    s.values.honesty -= 1;
-    addLog(s, '你在附言里写下了“林舒近期出勤不太稳定”。');
-  } else if (choice === 'credit') {
-    s.values.fairness += 2;
-    s.values.honesty += 1;
-    addLog(s, '你在致谢里写下了林舒的名字。');
-  } else {
-    if (f.lin_feedback) s.values.fairness -= 1;
-    addLog(s, auto ? '截止时间到了,材料以当前状态自动提交。' : '你提交了材料。');
-  }
-  if (auto) toast(s, '截止时间到了,材料已自动提交。');
-}
-
-function announce(s) {
-  const f = s.flags;
-  const you = s.progress + (f.submitChoice === 'credit' ? 3 : 0);
-  let lin = 65;
-  if (f.helped_lin) lin += 10;
-  if (f.sabotaged) lin -= 18;
-  f.promoted = you > lin;
-  f.promoResultSeen = true;
-  const msg = f.promoted ? '邮件:你通过了本次晋升评审。' : '邮件:本次晋升的名额给了林舒。';
-  addLog(s, msg);
-  toast(s, msg);
-}
-
-function linFound(s) {
-  if (!s.flags.sabotaged) return;
-  s.flags.lin_found = true;
-  s.rel.lin.trust = -3;
-  addLog(s, '林舒看到了你附言里的那句话。');
-  toast(s, '隔壁的门被关得很响。林舒看到了那句附言。');
-}
-
-function linNote(s) {
-  if (s.flags.lin_found || s.rel.lin.trust < 3) return;
-  const t = s.flags.lin_told_mother ? '门缝里塞进来一张纸条:“谢谢你这周问起我妈。”' : '门缝里塞进来一张纸条:“这周谢谢你。下次一起吃饭?”';
-  addLog(s, t);
-  toast(s, t);
-}
-
-function suLeave(s) {
-  s.flags.chenSu = chenSuOutcome(s);
-  const t = { together: '陈野拖着行李箱,跟着苏然一起下了楼。', distance: '苏然一个人拖着箱子下了楼。陈野站在楼梯口没动。', apart: '苏然一个人走了。陈野没有下楼。' }[s.flags.chenSu];
-  addLog(s, t);
-  toast(s, t);
 }
 
 /* ---------- 效果 ---------- */
@@ -405,6 +370,7 @@ export function applyFx(s, npcId, fx = {}) {
     addLog(s, `你把「${SECRETS[sid].title}」告诉了周姨。`);
   }
   if (fx.progress) s.progress = clamp(s.progress + fx.progress, 0, 100);
+  if (fx.money) s.money += fx.money;
   if (fx.energy) s.energy = clamp(s.energy + fx.energy, 0, 100);
   if (fx.usedKey) s.used[fx.usedKey] = true;
   if (fx.meal) s.used['meal_' + s.day] = (s.used['meal_' + s.day] || 0) + 1;
@@ -434,7 +400,7 @@ export function nearest(s) {
     if (d < 50 && d < bd) { bd = d; best = { type: 'npc', id }; }
   }
   if (best) return best;
-  for (const o of OBJECTS) {
+  for (const o of objectsOf(s)) {
     if (o.avail && !o.avail(s)) continue;
     const d = World.dist(s.player, o);
     if (d < 42 && d < bd) { bd = d; best = { type: 'obj', obj: o }; }
@@ -464,15 +430,7 @@ export function interact(s) {
     endOfDay(s, true);
     return;
   }
-  if (res.open === 'laptop') {
-    s.mode = 'modal';
-    s.modal = { kind: 'laptop', title: '电脑', text: '今天是提交日。22:00 截止,到时自动提交。', choices: [
-      { id: 'work', label: '继续打磨方案(1 小时)', desc: `当前完成度 ${s.progress}%` },
-      { id: 'submit', label: '现在提交', desc: '提交后无法再修改。' },
-      { id: 'cancel', label: '先不动', desc: '' },
-    ] };
-    return;
-  }
+  if (res.open) return chapterOf(s).open(s, res.open, API);
   if (res.work) return doWork(s);
   showInfo(s, res.title, res.text);
   if (res.fx) {
@@ -484,7 +442,7 @@ export function interact(s) {
 export const WORK_COST = 30;
 export const workGain = (p) => Math.max(3, Math.round(10 - p / 15));
 
-function doWork(s) {
+export function doWork(s) {
   if (s.progress >= 100) return showInfo(s, '电脑', '方案已经改到无可再改。');
   if (s.energy < WORK_COST) return showInfo(s, '电脑', '你太累了,盯着屏幕一个字也写不下去。去睡一觉,或者先吃点东西。');
   const lines = [
@@ -500,9 +458,14 @@ function doWork(s) {
   advanceMinutes(s, 60);
 }
 
-function showInfo(s, title, text) {
+export function showInfo(s, title, text) {
   s.mode = 'modal';
   s.modal = { kind: 'info', title, text, choices: [{ id: 'ok', label: '继续', desc: '' }] };
+}
+
+export function openChoice(s, { tag, title, text, choices }) {
+  s.mode = 'modal';
+  s.modal = { kind: 'choice', tag, title, text, choices };
 }
 
 export function chooseModal(s, id) {
@@ -513,19 +476,14 @@ export function chooseModal(s, id) {
     s.mode = 'play';
     return;
   }
-  if (m.kind === 'laptop') {
-    if (id === 'cancel') { s.modal = null; s.mode = 'play'; return; }
-    if (id === 'work') { s.modal = null; s.mode = 'play'; doWork(s); return; }
-    if (id === 'submit') {
-      s.modal = { kind: 'submit', title: '提交材料', text: '提交前,你还有一些选择。', choices: submitOptions(s) };
-      return;
-    }
+  if (m.kind === 'chapter') {
+    startChapter(s, s.chapter + 1);
+    return;
   }
-  if (m.kind === 'submit') {
+  if (m.kind === 'choice') {
     s.modal = null;
     s.mode = 'play';
-    submit(s, id);
-    showInfo(s, '已提交', '材料已经发出。结果周六早上公布。');
+    chapterOf(s).handleModal(s, m.tag, id, API);
   }
 }
 
@@ -550,6 +508,7 @@ export function setTone(s, tone) {
 export function say(s, topicId) {
   const d = s.dlg;
   if (!d) return;
+  if (!topicsFor(s, d.npc).some((x) => x.id === topicId)) return;
   const key = `${d.npc}:${topicId}:${s.day}`;
   if (s.used[key]) return;
   s.used[key] = true;
@@ -574,7 +533,7 @@ export function endDialogue(s) {
 export function save(s) {
   try {
     const data = {
-      day: s.day, minute: s.minute, rel: s.rel, values: s.values, flags: s.flags,
+      chapter: s.chapter, money: s.money, summaries: s.summaries, day: s.day, minute: s.minute, rel: s.rel, values: s.values, flags: s.flags,
       knows: s.knows, told: s.told, progress: s.progress, log: s.log, used: s.used, fired: s.fired,
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -597,4 +556,9 @@ export function load() {
 }
 export const hasSave = () => {
   try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; }
+};
+
+const API = {
+  addLog, toast, advanceMinutes, know, clamp, showInfo, openChoice, doWork, applyFx,
+  npcLoc, playerLoc, startChapter, endOfDay,
 };

@@ -1,7 +1,7 @@
 // 浏览器端:渲染、输入、界面。
 import * as G from './game.js';
 import * as World from './world.js';
-import { NPC_INFO, NPC_IDS, OBJECTS, TONES, DAY_NAMES, VALUE_NAMES, moodLabel } from './data.js';
+import { NPC_INFO, NPC_IDS, objectsOf, chapterOf, TONES, DAY_NAMES, VALUE_NAMES, moodLabel } from './data.js';
 
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
@@ -57,7 +57,7 @@ function draw() {
   }
   // 可交互物件
   const target = G.nearest(s);
-  for (const o of OBJECTS) {
+  for (const o of objectsOf(s)) {
     if (o.avail && !o.avail(s)) continue;
     const hot = target && target.type === 'obj' && target.obj === o;
     ctx.beginPath();
@@ -97,10 +97,8 @@ function drawPerson(x, y, color, name, hot, me) {
 
 /* ---------- HUD ---------- */
 function renderHud() {
-  const goal = s.day <= 5
-    ? `目标:周五 22:00 前提交晋升材料 · 方案完成度 ${s.progress}%`
-    : s.day === 6 ? '结果已公布。这个周末还有些事没了结。' : '今天是最后一天。';
-  hud.innerHTML = `<b>${G.clockText(s)}</b>${s.fast ? '  ⏩' : ''}  <span style="color:#9c9">精力 ${s.energy}</span><br><span style="color:#aab">${goal}</span>`;
+  const ch = chapterOf(s);
+  hud.innerHTML = `<b>${G.clockText(s)}</b>${s.fast ? '  ⏩' : ''}  <span style="color:#9c9">精力 ${s.energy}</span>  <span style="color:#dc9">存款 ${s.money}</span><br><span style="color:#aab">${ch.title.replace(/^第.章 · /, '')}</span><br><span style="color:#aab">${ch.goal(s)}</span>`;
   const t = s.mode === 'play' ? G.nearest(s) : null;
   promptEl.style.display = t ? 'block' : 'none';
   promptEl.textContent = t ? G.promptText(s, t) : '';
@@ -127,7 +125,7 @@ function renderDialogue() {
   const topics = G.dialogueTopics(s).map((t) => `<button data-topic="${t.id}" ${t.done ? 'disabled' : ''}>${t.label}</button>`).join('');
   panel.innerHTML = `
     <h2 style="color:${info.color}">${info.name} <span class="mood">${moodLabel(s, d.npc)}</span></h2>
-    <div class="mood">${info.desc}</div>
+    <div class="mood">${info.desc(s)}</div>
     <div class="log" id="dlog">${lines}</div>
     <div class="tones"><span class="mood">语气:</span>${tones}</div>
     <div class="topics">${topics}</div>
@@ -142,6 +140,10 @@ function renderModal() {
   if (m.kind === 'diary') {
     const items = s.log.map((e) => `<p><span class="mood">${DAY_NAMES[e.day]} ${String(Math.floor(e.minute / 60)).padStart(2, '0')}:${String(e.minute % 60).padStart(2, '0')}</span> ${e.text}</p>`).join('');
     panel.innerHTML = `<h2>日记</h2><div class="log" style="max-height:360px">${items}</div><div class="row"><span class="mood">日记只记录你做了什么,不评判。</span><button data-act="close">合上</button></div>`;
+  } else if (m.kind === 'chapter') {
+    const secs = m.sections.map((x) => `<div class="end-sec"><b>${x.title}</b><br>${x.text}</div>`).join('');
+    const ch = m.choices.map((c) => `<button class="choice" data-choice="${c.id}">${c.label}</button>`).join('');
+    panel.innerHTML = `<h2>${m.title}</h2>${secs}${ch}`;
   } else {
     const ch = m.choices.map((c) => `<button class="choice" data-choice="${c.id}">${c.label}${c.desc ? `<small>${c.desc}</small>` : ''}</button>`).join('');
     panel.innerHTML = `<h2>${m.title}</h2><p>${m.text.replace(/\n/g, '<br>')}</p>${ch}`;
@@ -153,7 +155,7 @@ function renderEnding() {
   const e = s.ending;
   const secs = e.sections.map((x) => `<div class="end-sec"><b>${x.title}</b><br>${x.text}</div>`).join('');
   const vals = Object.entries(e.values).map(([k, v]) => `${VALUE_NAMES[k]} ${v}`).join(' · ');
-  panel.innerHTML = `<h2>${e.title}</h2>${secs}<div class="end-sec"><b>这一周你做过的事</b><div class="log" style="max-height:150px">${s.log.map((e) => `<p><span class="mood">${DAY_NAMES[e.day]}</span> ${e.text}</p>`).join('')}</div></div><div class="mood">这一周的你:${vals}</div><div class="row"><span class="mood">没有标准答案。换一种活法再来一次,邻居们会不一样。</span><button data-act="restart">再来一周</button></div>`;
+  panel.innerHTML = `<h2>${e.title}</h2>${secs}<div class="end-sec"><b>这一年你做过的事</b><div class="log" style="max-height:150px">${s.log.map((e) => `<p><span class="mood">${e.text}</span></p>`).join('')}</div></div><div class="mood">这一周的你:${vals}</div><div class="row"><span class="mood">没有标准答案。换一种活法再来一年,邻居们会不一样。</span><button data-act="restart">再来一年</button></div>`;
   panel.classList.remove('hidden');
 }
 
@@ -217,10 +219,17 @@ function frame(now) {
 function start(state) {
   s = state;
   window.__game = s; // 便于调试与自动化测试
+  window.__G = G;
   title.classList.add('hidden');
   panelKey = '';
 }
-$('btn-new').onclick = () => { const g = G.newGame(); G.showIntro(g); start(g); };
+$('btn-new').onclick = () => {
+  const g = G.newGame();
+  const sel = document.querySelector('input[name="pron"]:checked');
+  g.flags.jiang_pron = sel ? sel.value : '她';
+  G.showIntro(g);
+  start(g);
+};
 $('btn-continue').onclick = () => start(G.load() || G.newGame());
 if (G.hasSave()) $('btn-continue').classList.remove('hidden');
 requestAnimationFrame(frame);

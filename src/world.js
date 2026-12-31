@@ -67,10 +67,10 @@ export function canStand(x, y, blocked) {
 /** NPC 在某个位置的站位,按 idx 错开,避免重叠。 */
 export function spot(locId, idx) {
   const L = LOCS[locId];
-  const ox = (idx % 2 ? 36 : -36) * (idx > 1 ? 1.5 : 1);
-  const oy = idx > 1 ? 24 : -4;
-  if (locId === 'hall') return { x: 360 + idx * 120, y: CORRIDOR_Y + (idx % 2 ? 14 : -14) };
+  if (locId === 'hall') return { x: 100 + idx * 130, y: CORRIDOR_Y + (idx % 2 ? 14 : -14) };
   const a = L.anchor;
+  const ox = ((idx % 3) - 1) * 52;
+  const oy = idx >= 3 ? 34 : -4;
   return { x: a.x + ox, y: a.y + oy };
 }
 

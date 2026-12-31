@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game.js';
 import * as World from '../src/world.js';
-import { NPC_IDS, schedule, topicsFor, runTopic, TONES, OBJECTS } from '../src/data.js';
+import { NPC_IDS, schedule, topicsFor, runTopic, TONES, CHAPTERS } from '../src/data.js';
+
+const OBJECTS = CHAPTERS[1].objects;
+/** 把当前章节推进到结束(不处理弹窗)。 */
+function endChapter(s, step = 30) { const c = s.chapter; let g = 0; while (s.chapter === c && s.mode !== 'ended' && s.modal?.kind !== 'chapter' && g++ < 100000) G.advanceMinutes(s, step); }
 
 const press = (s, ...ids) => ids.forEach((id) => G.say(s, id));
 function talk(s, npc, tone, ...topics) {
@@ -11,6 +15,7 @@ function talk(s, npc, tone, ...topics) {
   for (const t of topics) G.say(s, t);
   G.endDialogue(s);
 }
+function submit1(s, choice) { s.mode = 'modal'; s.modal = { kind: 'choice', tag: 'submit', choices: [] }; G.chooseModal(s, choice); G.chooseModal(s, 'ok'); }
 function goto(s, x, y) { s.player.x = x; s.player.y = y; }
 function setTime(s, day, h) { s.day = day; s.minute = h * 60; }
 
@@ -18,7 +23,7 @@ test('新游戏:玩家在家,NPC 按日程就位', () => {
   const s = G.newGame();
   assert.equal(G.playerLoc(s), 'home');
   for (const id of NPC_IDS) {
-    const want = schedule(id, 1, 7 * 60, s.flags);
+    const want = schedule(id, s);
     assert.equal(G.npcLoc(s, id), want === 'out' ? 'out' : want, id);
   }
 });
@@ -44,9 +49,9 @@ test('NPC 在日程稳定一段时间后物理位置与日程一致', () => {
     // 快进到目标时间前 90 分钟,再走完
     while (s2.day < d || s2.minute < h * 60) G.advanceMinutes(s2, 10);
     for (const id of NPC_IDS) {
-      const want = schedule(id, s2.day, s2.minute, s2.flags);
+      const want = schedule(id, s2);
       // 目标时间前 30 分钟内也应是同一位置才检查
-      const earlier = schedule(id, s2.day, s2.minute - 30, s2.flags);
+      s2.minute -= 30; const earlier = schedule(id, s2); s2.minute += 30;
       if (want !== earlier) continue;
       assert.equal(G.npcLoc(s2, id) === 'hall' ? 'hall' : G.npcLoc(s2, id), want, `${id} d${d} h${h}`);
     }
@@ -186,9 +191,9 @@ test('工作推进完成度,第五天出现提交菜单', () => {
   G.chooseModal(s, 'ok');
   setTime(s, 5, 10);
   G.interact(s);
-  assert.equal(s.modal.kind, 'laptop');
+  assert.equal(s.modal.tag, 'laptop');
   G.chooseModal(s, 'submit');
-  assert.equal(s.modal.kind, 'submit');
+  assert.equal(s.modal.tag, 'submit');
   assert.ok(s.modal.choices.some((c) => c.id === 'plain'));
   assert.ok(!s.modal.choices.some((c) => c.id === 'sabotage'));
 });
@@ -209,7 +214,7 @@ test('举报附言:林舒掉分,周六中午发现', () => {
   const s = G.newGame();
   s.progress = 66;
   s.knows.player.push('s_lin_mother');
-  G.submit(s, 'sabotage');
+  submit1(s, 'sabotage');
   while (!(s.day === 6 && s.minute > 12 * 60 + 1)) G.advanceMinutes(s, 10);
   assert.ok(s.flags.promoted);
   assert.ok(s.flags.lin_found);
@@ -220,9 +225,13 @@ test('举报附言:林舒掉分,周六中午发现', () => {
 test('一周空转:游戏能走到结局,且不抛错', () => {
   const s = G.newGame();
   let guard = 0;
-  while (s.mode !== 'ended' && guard++ < 100000) G.advanceMinutes(s, 30);
+  while (s.mode !== 'ended' && guard++ < 100000) {
+    if (s.modal?.kind === 'chapter') G.chooseModal(s, 'next');
+    else if (s.mode === 'modal') G.chooseModal(s, 'ok');
+    else G.advanceMinutes(s, 30);
+  }
   assert.equal(s.mode, 'ended');
-  assert.ok(s.ending.sections.length >= 5);
+  assert.ok(s.ending.sections.length >= 8);
   for (const sec of s.ending.sections) assert.ok(sec.text.length > 5);
 });
 
@@ -258,26 +267,26 @@ test('完整路线:温和善意路线与自利路线给出不同结局文本', (
   kind.flags.chen_leaning_go = true;
   kind.flags.su_knows_fear = true;
   kind.knows.player.push('s_lin_mother');
-  G.submit(kind, 'help');
-  while (kind.mode !== 'ended') G.advanceMinutes(kind, 30);
+  submit1(kind, 'help');
+  endChapter(kind);
   const mean = G.newGame();
   mean.progress = 80;
   mean.knows.player.push('s_lin_mother');
   mean.flags.pushed_su_stay = true;
-  G.submit(mean, 'sabotage');
-  while (mean.mode !== 'ended') G.advanceMinutes(mean, 30);
-  assert.notEqual(kind.ending.sections[0].text, mean.ending.sections[0].text);
-  assert.equal(kind.ending.outcome, 'together');
-  assert.notEqual(mean.ending.outcome, 'together');
+  submit1(mean, 'sabotage');
+  endChapter(mean);
+  assert.notEqual(kind.summaries[0].sections[0].text, mean.summaries[0].sections[0].text);
+  assert.equal(kind.flags.chenSu, 'together');
+  assert.notEqual(mean.flags.chenSu, 'together');
 });
 
-test('第七天 18:30 后可以上床结束这一周', () => {
+test('第七天 18:30 后可以上床结束这一章', () => {
   const s = G.newGame();
   setTime(s, 7, 18.6);
   const bed = OBJECTS.find((o) => o.id === 'bed');
   goto(s, bed.x, bed.y);
   G.interact(s);
-  assert.equal(s.mode, 'ended');
+  assert.equal(s.modal.kind, 'chapter');
   const s2 = G.newGame();
   setTime(s2, 7, 17);
   goto(s2, bed.x, bed.y);
@@ -324,8 +333,8 @@ test('真实交互路线:温和对待陈野与苏然,可以走到「一起去」
   assert.ok(s.flags.su_knows_fear);
   s.day = 7; s.minute = 16 * 60;
   talk(s, 'chen', 'gentle', 'send_off');
-  while (s.mode !== 'ended') G.advanceMinutes(s, 30);
-  assert.equal(s.ending.outcome, 'together');
+  endChapter(s);
+  assert.equal(s.flags.chenSu, 'together');
 });
 
 test('真实交互路线:附和「她该让一让」并劝她留下,不会走到「一起去」', () => {
@@ -334,9 +343,8 @@ test('真实交互路线:附和「她该让一让」并劝她留下,不会走到
   talk(s, 'chen', 'gentle', 'side_him');
   s.day = 3;
   talk(s, 'su', 'hard', 'suggest_stay');
-  while (s.mode !== 'ended') G.advanceMinutes(s, 30);
-  assert.notEqual(s.ending.outcome, 'together');
-  assert.equal(s.ending.outcome, 'apart');
+  endChapter(s);
+  assert.equal(s.flags.chenSu, 'apart');
 });
 
 test('偷看草稿获得进度,代价是公平值下降并留下被发现的后果', () => {

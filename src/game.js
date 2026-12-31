@@ -44,6 +44,7 @@ export function newGame() {
     s.knows[id] = [];
     s.npcs[id] = { id, x: 0, y: 0, loc: 'out', dest: 'out', path: [], visible: false, exit: false };
   }
+  s.relStart = snapRel(s);
   placeNpcs(s);
   addLog(s, '搬进这栋老公寓的第一周。周五晚上要交晋升材料,隔壁的林舒是你的竞争对手。');
   return s;
@@ -57,6 +58,8 @@ export function showIntro(s) {
 }
 
 /* ---------- 工具 ---------- */
+const snapRel = (s) => Object.fromEntries(NPC_IDS.map((id) => [id, { ...s.rel[id] }]));
+
 export function addLog(s, text) {
   s.log.push({ chapter: s.chapter, day: s.day, minute: s.minute, text });
 }
@@ -277,6 +280,8 @@ function chapterEnd(s) {
   s.mode = 'modal';
   s.modal = {
     kind: 'chapter', title: `${ch.title} · 结束`, sections,
+    deltas: NPC_IDS.map((id) => ({ id, from: (s.relStart || {})[id]?.trust ?? 0, to: s.rel[id].trust, met: !!s.flags['met_' + id] }))
+      .filter((d) => d.met || d.from !== d.to),
     choices: [{ id: 'next', label: `进入下一章:${CHAPTERS[s.chapter + 1].title}`, desc: '' }],
   };
 }
@@ -298,6 +303,7 @@ export function startChapter(s, n) {
   delete s.flags.key_day;
   s.player.x = 146;
   s.player.y = 150;
+  s.relStart = snapRel(s);
   const ch = chapterOf(s);
   if (ch.onStart) ch.onStart(s, API);
   placeNpcs(s);
@@ -396,11 +402,17 @@ export function planPlayerPath(s, tx, ty) {
   const to = World.locationOf(tx, ty);
   if (!to) return [];
   const from = playerLoc(s);
-  const inDoor = World.ROOM_IDS.some((id) => {
+  const doorOf = World.ROOM_IDS.find((id) => {
     const d = World.LOCS[id].door;
     return s.player.x >= d.x && s.player.x <= d.x + d.w && s.player.y >= d.y && s.player.y <= d.y + d.h;
   });
+  const inDoor = !!doorOf;
   const path = [];
+  // 正站在目标房间的门洞里:直接进门,不要先退回走廊
+  if (doorOf && doorOf === to && !isLocked(s, to)) {
+    const L = World.LOCS[to];
+    return [{ x: L.cx, y: L.doorIn.y }, { x: tx, y: ty }];
+  }
   if (from === to && !inDoor) return [{ x: tx, y: ty }];
   if (from !== 'hall') {
     const A = World.LOCS[from];
@@ -595,7 +607,17 @@ export function say(s, topicId) {
   const label = topicsFor(s, d.npc).find((t) => t.id === topicId);
   d.lines.push({ you: true, text: `(${toneLabel(d.tone)})${label ? label.label : ''}` });
   d.lines.push(text);
+  const before = { ...s.rel[d.npc] };
+  const knew = s.knows.player.length;
   applyFx(s, d.npc, { energy: -4, ...fx });
+  const after = s.rel[d.npc];
+  const parts = [];
+  const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
+  if (after.trust !== before.trust) parts.push(`信任 ${sign(after.trust - before.trust)}`);
+  if (after.close !== before.close) parts.push(`亲近 ${sign(after.close - before.close)}`);
+  if (after.debt > before.debt) parts.push('你欠了一个人情');
+  for (const sid of s.knows.player.slice(knew)) parts.push(`🔒 你得知了:${SECRETS[sid].title}`);
+  if (parts.length) d.lines.push({ sys: parts.join(' · '), mood: after.trust - before.trust });
   advanceMinutes(s, fx.time ?? 10);
   if (s.dlg !== d) return; // 日期翻页后对话被清掉
 }
@@ -610,10 +632,11 @@ export function endDialogue(s) {
 
 /* ---------- 存档 ---------- */
 export function save(s) {
+  if (s.mode === 'ended' || (s.modal && s.modal.kind === 'chapter')) return; // 章节结算和结局不存,避免读档后重复结算
   try {
     const data = {
       chapter: s.chapter, money: s.money, summaries: s.summaries, day: s.day, minute: s.minute, rel: s.rel, values: s.values, flags: s.flags,
-      knows: s.knows, told: s.told, progress: s.progress, log: s.log, used: s.used, fired: s.fired,
+      knows: s.knows, told: s.told, progress: s.progress, energy: s.energy, relStart: s.relStart, log: s.log, used: s.used, fired: s.fired, savedAt: Date.now(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   } catch (e) { /* 非浏览器或存储不可用 */ }
@@ -625,13 +648,26 @@ export function load() {
     if (!raw) return null;
     const d = JSON.parse(raw);
     const s = newGame();
+    delete d.savedAt;
     Object.assign(s, d, { log: d.log });
+    if (typeof s.energy !== 'number') s.energy = 100;
+    for (const id of NPC_IDS) { if (!s.rel[id]) s.rel[id] = { trust: 0, close: 0, debt: 0 }; if (!s.knows[id]) s.knows[id] = []; }
+    if (!s.relStart) s.relStart = snapRel(s);
     s.player = { x: 146, y: 150 };
     placeNpcs(s);
     return s;
   } catch (e) {
     return null;
   }
+}
+/** 存档摘要,用于标题画面的「继续」按钮。 */
+export function saveInfo() {
+  try {
+    const d = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!d) return null;
+    const ch = CHAPTERS[d.chapter || 1];
+    return { chapter: d.chapter || 1, season: ch.season, day: d.day, dayName: DAY_NAMES[d.day], time: d.minute, savedAt: d.savedAt };
+  } catch (e) { return null; }
 }
 export const hasSave = () => {
   try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; }

@@ -634,7 +634,7 @@ export function createRenderer(canvas) {
   const view = { top: 64, bottom: 0 };
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = canvas.clientWidth;
     H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr);
@@ -844,6 +844,52 @@ export function createRenderer(canvas) {
     ctx.fillText(text, x, y + 0.5);
   }
 
+  function wrap(text, maxW) {
+    const out = [];
+    let line = '';
+    for (const ch of text) {
+      if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch; } else line += ch;
+    }
+    if (line) out.push(line);
+    return out.slice(0, 3);
+  }
+  function speech(x, y, text, t0) {
+    const a = Math.min(1, t0 * 4);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '7.5px -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = wrap(text, 96);
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 12;
+    const h = lines.length * 10 + 6;
+    const bx = Math.max(4, Math.min(WW - w - 4, x - w / 2));
+    const by = y - h - 6 - (1 - a) * 4;
+    ctx.fillStyle = 'rgba(0,0,0,.25)';
+    rr(ctx, bx + 1, by + 2, w, h, 6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,253,246,.96)';
+    rr(ctx, bx, by, w, h, 6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - 3, by + h - 0.5); ctx.lineTo(x, by + h + 5); ctx.lineTo(x + 4, by + h - 0.5); ctx.fill();
+    ctx.fillStyle = '#2a2632';
+    lines.forEach((l, i) => ctx.fillText(l, bx + w / 2, by + 8 + i * 10));
+    ctx.restore();
+  }
+  function floatText(x, y, text, color, age) {
+    const a = Math.max(0, 1 - Math.max(0, age - 1.2) / 0.6);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '700 8px -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const yy = y - age * 14;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(15,16,26,.8)';
+    ctx.strokeText(text, x, yy);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, yy);
+    ctx.restore();
+  }
+
   function drawLighting(s, h, rooms) {
     const dark = darkness(h);
     if (dark <= 0.01) return;
@@ -944,6 +990,16 @@ export function createRenderer(canvas) {
         ctx.fillStyle = '#5a6070';
         for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(p.x + 12 + i * 4, by - 0.5, 1.1, 0, Math.PI * 2); ctx.fill(); }
       }
+    }
+    // 头顶气泡与飘字
+    const posOf = (id) => (id === 'player' ? s.player : s.npcs[id] && s.npcs[id].visible ? s.npcs[id] : null);
+    if (api.bubbles) for (const [id, b] of Object.entries(api.bubbles)) {
+      const p = posOf(id);
+      if (p) speech(p.x, p.y - 56, b.text, b.age);
+    }
+    if (api.floats) for (const f of api.floats) {
+      const p = posOf(f.id);
+      if (p) floatText(p.x, p.y - 58 - f.slot * 11, f.text, f.color, f.age);
     }
     // 走路目标点
     if (s.player.path && s.player.path.length) {

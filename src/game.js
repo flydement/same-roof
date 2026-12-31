@@ -58,7 +58,7 @@ export function showIntro(s) {
 
 /* ---------- 工具 ---------- */
 export function addLog(s, text) {
-  s.log.push({ day: s.day, minute: s.minute, text });
+  s.log.push({ chapter: s.chapter, day: s.day, minute: s.minute, text });
 }
 export function toast(s, text) {
   s.toasts.push({ text, t: 5 });
@@ -228,7 +228,7 @@ export function tick(s, dt) {
   s.toasts = s.toasts.filter((t) => t.t > 0);
   if (s.mode !== 'play') return;
   stepNpcs(s, dt);
-  s.acc += dt * (s.fast ? 3 : 1);
+  s.acc += dt * (s.fast ? 3 : 1) * (s.speed || 1);
   while (s.acc >= SEC_PER_MIN && s.mode === 'play') {
     s.acc -= SEC_PER_MIN;
     clockMinute(s);
@@ -390,6 +390,83 @@ export function movePlayer(s, dx, dy, dt) {
   if (World.canStand(s.player.x, ny, b)) s.player.y = ny;
 }
 
+/* ---------- 点击寻路(手机与鼠标) ---------- */
+/** 规划玩家从当前位置走到 (tx,ty) 的路径:房间 → 门 → 走廊 → 门 → 房间。目标房间锁着时停在门外。 */
+export function planPlayerPath(s, tx, ty) {
+  const to = World.locationOf(tx, ty);
+  if (!to) return [];
+  const from = playerLoc(s);
+  const inDoor = World.ROOM_IDS.some((id) => {
+    const d = World.LOCS[id].door;
+    return s.player.x >= d.x && s.player.x <= d.x + d.w && s.player.y >= d.y && s.player.y <= d.y + d.h;
+  });
+  const path = [];
+  if (from === to && !inDoor) return [{ x: tx, y: ty }];
+  if (from !== 'hall') {
+    const A = World.LOCS[from];
+    path.push({ x: A.cx, y: A.doorIn.y });
+    path.push({ x: A.cx, y: World.CORRIDOR_Y });
+  } else if (inDoor) {
+    path.push({ x: s.player.x, y: World.CORRIDOR_Y });
+  }
+  if (to === 'hall') {
+    path.push({ x: tx, y: ty });
+    return path;
+  }
+  const B = World.LOCS[to];
+  path.push({ x: B.cx, y: World.CORRIDOR_Y });
+  if (isLocked(s, to)) return path; // 锁着,只能走到门外
+  path.push({ x: B.cx, y: B.doorIn.y });
+  path.push({ x: tx, y: ty });
+  return path;
+}
+
+/** 沿路径行走;被挡住时放弃路径。返回是否仍在走。 */
+export function walkPath(s, dt) {
+  const p = s.player.path;
+  if (!p || !p.length || s.mode !== 'play') return false;
+  let left = PLAYER_SPEED * dt;
+  while (left > 0 && p.length) {
+    const t = p[0];
+    const d = Math.hypot(t.x - s.player.x, t.y - s.player.y);
+    if (d < 1) { p.shift(); continue; }
+    const step = Math.min(d, left);
+    const bx = s.player.x;
+    const by = s.player.y;
+    movePlayer(s, t.x - bx, t.y - by, step / PLAYER_SPEED);
+    const moved = Math.hypot(s.player.x - bx, s.player.y - by);
+    if (moved < step * 0.05) { // 真被挡住了才放弃;帧间隔很短时 step 本身就很小,不算卡住
+      s.player.stuck = (s.player.stuck || 0) + step;
+      if (s.player.stuck > 3) { s.player.path = []; s.player.stuck = 0; return false; }
+      break;
+    }
+    s.player.stuck = 0;
+    left -= moved;
+    if (moved < step * 0.5) break; // 擦墙时慢一点,下一帧继续
+  }
+  return p.length > 0;
+}
+
+/** 点在 (x,y) 上的人物或物件。 */
+export function entityAt(s, x, y) {
+  for (const id of NPC_IDS) {
+    const n = s.npcs[id];
+    if (n.visible && Math.hypot(n.x - x, n.y - 6 - y) < 20) return { type: 'npc', id };
+  }
+  for (const o of objectsOf(s)) {
+    if (o.avail && !o.avail(s)) continue;
+    if (Math.hypot(o.x - x, o.y - 10 - y) < 20) return { type: 'obj', obj: o };
+  }
+  return null;
+}
+
+export const sameTarget = (a, b) => !!a && !!b && a.type === b.type && (a.type === 'npc' ? a.id === b.id : a.obj.id === b.obj.id);
+
+/** 话题里是否还有今天没聊过的。 */
+export function hasFreshTopic(s, id) {
+  return topicsFor(s, id).some((t) => !s.used[`${id}:${t.id}:${s.day}`]);
+}
+
 export function nearest(s) {
   let best = null;
   let bd = 1e9;
@@ -419,9 +496,9 @@ function objCtx(s, obj) {
   return { present, locOf: (id) => npcLoc(s, id) };
 }
 
-export function interact(s) {
+export function interact(s, want) {
   if (s.mode !== 'play') return;
-  const t = nearest(s);
+  const t = want || nearest(s);
   if (!t) return;
   if (t.type === 'npc') return openDialogue(s, t.id);
   const res = t.obj.act(s, objCtx(s, t.obj));
@@ -489,6 +566,8 @@ export function chooseModal(s, id) {
 
 /* ---------- 对话 ---------- */
 export function openDialogue(s, npcId) {
+  s.flags['met_' + npcId] = true;
+  if (s.player.path) s.player.path = [];
   s.mode = 'dialogue';
   s.dlg = { npc: npcId, tone: 'gentle', lines: [openingLine(s, npcId)] };
 }

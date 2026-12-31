@@ -430,3 +430,36 @@ test('完整一年:善意路线与自利路线的全年结局不同', () => {
   assert.notEqual(gj, bj);
   assert.ok(gj.includes('他'), '代词应使用玩家选择的“他”');
 });
+
+/* ---------------- 点击寻路 ---------------- */
+test('点击寻路:帧间隔极短也不会把路径判为卡住', () => {
+  const s = G.newGame();
+  s.player.path = G.planPlayerPath(s, 300, 294);
+  for (let i = 0; i < 50; i++) G.walkPath(s, 0.00005);
+  assert.ok(s.player.path.length > 0);
+  for (let i = 0; i < 400 && s.player.path.length; i++) G.walkPath(s, 0.016);
+  assert.equal(G.playerLoc(s), 'hall');
+  assert.ok(Math.hypot(s.player.x - 300, s.player.y - 294) < 2);
+});
+
+test('点击寻路:能从家里走到厨房;锁着的房间停在门外', () => {
+  const s = G.newGame();
+  s.player.path = G.planPlayerPath(s, 150, 420);
+  for (let i = 0; i < 600 && s.player.path.length; i++) G.walkPath(s, 0.016);
+  assert.equal(G.playerLoc(s), 'kitchen');
+  s.day = 3; s.minute = 16 * 60; G.advanceMinutes(s, 40);
+  assert.ok(G.isLocked(s, 'lin'));
+  s.player.path = G.planPlayerPath(s, 400, 100);
+  for (let i = 0; i < 600 && s.player.path.length; i++) G.walkPath(s, 0.016);
+  assert.equal(G.playerLoc(s), 'hall');
+});
+
+test('点选:entityAt 能点中人物和物件', () => {
+  const s = G.newGame();
+  const n = s.npcs.zhou; n.visible = true; n.x = 300; n.y = 280;
+  assert.deepEqual(G.entityAt(s, 300, 274), { type: 'npc', id: 'zhou' });
+  const bed = G.entityAt(s, 70, 70);
+  assert.equal(bed.type, 'obj');
+  assert.equal(bed.obj.id, 'bed');
+  assert.equal(G.entityAt(s, 600, 450), null);
+});

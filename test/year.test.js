@@ -463,3 +463,61 @@ test('点选:entityAt 能点中人物和物件', () => {
   assert.equal(bed.obj.id, 'bed');
   assert.equal(G.entityAt(s, 600, 450), null);
 });
+
+test('对话反馈:关系变化和得知的秘密会显示在对话里', () => {
+  const s = G.newGame();
+  s.day = 2; s.rel.lin.trust = 2;
+  G.openDialogue(s, 'lin');
+  G.setTone(s, 'gentle');
+  G.say(s, 'tired');
+  const sys = s.dlg.lines.find((l) => l && l.sys);
+  assert.ok(sys, '应有系统反馈行');
+  assert.match(sys.sys, /信任 \+1/);
+  assert.match(sys.sys, /林舒母亲住院/);
+});
+
+test('存档:章节结算时不存档,避免读档后重复结算', () => {
+  const store = {};
+  globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
+  const s = G.newGame();
+  s.day = 6; s.minute = 22 * 60;
+  G.endOfDay(s, true);
+  const saved = JSON.parse(store['same-roof-save-v1']);
+  assert.equal(saved.day, 7);
+  s.minute = 22 * 60;
+  G.endOfDay(s, true);
+  assert.equal(s.modal.kind, 'chapter');
+  G.save(s);
+  assert.equal(JSON.parse(store['same-roof-save-v1']).day, 7, '结算界面不应覆盖存档');
+  assert.ok(Array.isArray(s.modal.deltas));
+  const info = G.saveInfo();
+  assert.equal(info.chapter, 1);
+  assert.equal(info.day, 7);
+  delete globalThis.localStorage;
+});
+
+test('每章都有目标清单,且会随进度打勾', () => {
+  for (const ch of [1, 2, 3, 4]) {
+    const s = atChapter(ch, { chenSu: 'distance' });
+    const list = CHAPTERS[ch].tasks(s);
+    assert.ok(list.length >= 5, `第 ${ch} 章`);
+    for (const t of list) { assert.equal(typeof t.text, 'string'); assert.equal(typeof t.done, 'boolean'); }
+  }
+  const s = atChapter(3, { chenSu: 'together' });
+  assert.equal(CHAPTERS[3].tasks(s)[1].done, false);
+  use(s, 'laptop'); ok(s);
+  assert.equal(CHAPTERS[3].tasks(s)[1].done, true);
+  assert.match(CHAPTERS[3].tasks(s)[2].text, /1\/3/);
+});
+
+test('点击寻路:站在门洞里反复重新规划,也能走进房间', () => {
+  const s = G.newGame();
+  const L = World.LOCS.lin;
+  s.player.x = L.cx; s.player.y = 216; // 林舒家门洞
+  for (let i = 0; i < 200; i++) {
+    if (i % 25 === 0) s.player.path = G.planPlayerPath(s, s.npcs.lin.x, s.npcs.lin.y + 14);
+    G.walkPath(s, 0.016);
+  }
+  assert.equal(G.playerLoc(s), 'lin');
+  assert.ok(G.nearest(s) && G.nearest(s).type === 'npc' && G.nearest(s).id === 'lin');
+});

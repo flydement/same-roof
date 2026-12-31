@@ -493,8 +493,22 @@ function summary(s) {
   return sec;
 }
 
+const metAll = (s, ids) => ids.filter((id) => s.flags['met_' + id]).length;
+function tasks(s) {
+  const f = s.flags;
+  return [
+    { text: '在电脑上查看林舒和小马的绩效数据', done: !!f.c2_data },
+    { text: '认识天台的新住户江黎', done: !!f.met_jiang, hint: '江黎白天大多在楼梯间(天台入口)。' },
+    { text: '周五 22:00 前提交评估意见', done: !!f.c2_submitted, hint: '周五用电脑提交。不提交就等于只交数据。' },
+    { text: '周五 19:30 去楼梯间参加天台聚会', done: !!f.c2_party },
+    { text: '周六早上查看评估结果', done: !!f.c2_resultSeen },
+    { text: '周日 18:30 后上床,结束这一章', done: false },
+  ];
+}
+
 export default {
   id: 2,
+  tasks,
   season: '夏',
   title: '第二章 · 夏 · 裁员之周',
   sleepEnergy: 80,

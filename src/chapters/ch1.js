@@ -653,8 +653,22 @@ function handleModal(s, tag, id, G) {
 }
 
 
+const metAll = (s, ids) => ids.filter((id) => s.flags['met_' + id]).length;
+function tasks(s) {
+  const f = s.flags;
+  return [
+    { text: `在家里的电脑上打磨方案(完成度 ${s.progress}%)`, done: s.progress >= 66, hint: '完成度要超过林舒才能赢,她大约在 65% 左右。' },
+    { text: '周五 22:00 前提交晋升材料', done: !!f.submitted, hint: '周五用电脑提交。到点会自动提交。' },
+    { text: `认识这一层的邻居(${metAll(s, ['lin', 'chen', 'su', 'zhou'])}/4)`, done: metAll(s, ['lin', 'chen', 'su', 'zhou']) >= 4, hint: '苏然只在周一、三、五晚上和周末来。' },
+    { text: '周六早上查看晋升结果', done: !!f.promoResultSeen },
+    { text: '周日 18:00,苏然要走了', done: !!f.chenSu, hint: '陈野和苏然的去留,和你这一周对他们说过什么有关。' },
+    { text: '周日 18:30 后上床,结束这一章', done: false },
+  ];
+}
+
 export default {
   id: 1,
+  tasks,
   season: '春',
   title: '第一章 · 春 · 晋升之周',
   roster: ['lin', 'chen', 'su', 'zhou'],

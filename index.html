@@ -9,6 +9,8 @@
 <meta name="description" content="同一屋檐:一栋老公寓里的四季,单机探索叙事游戏。">
 <title>同一屋檐</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23272a40'/%3E%3Crect x='14' y='18' width='14' height='12' fill='%23ffd27a'/%3E%3Crect x='36' y='18' width='14' height='12' fill='%2333374f'/%3E%3Crect x='14' y='36' width='14' height='12' fill='%2333374f'/%3E%3Crect x='36' y='36' width='14' height='12' fill='%23ffb86a'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -33,6 +35,8 @@
   <button id="goal" class="hidden" aria-label="当前目标"></button>
   <div id="toasts" aria-live="polite"></div>
   <button id="act" class="hidden"><kbd>E</kbd><span id="act-t"></span></button>
+  <div id="hint" class="hidden" role="status"></div>
+  <div id="daycard" class="hidden" aria-live="polite"></div>
   <div id="scrim" class="hidden"></div>
   <section id="sheet" class="hidden" role="dialog" aria-modal="true"></section>
 
@@ -53,8 +57,8 @@
         <button id="btn-new" class="primary">开始这一年</button>
         <button id="btn-continue" class="hidden">继续</button>
       </div>
-      <p class="help only-touch">点地面走过去 · 点人物交谈 · 点物件互动</p>
-      <p class="help only-mouse">WASD/方向键移动,或用鼠标点击 · E 交互 · J 日记 · P 人物 · T 加速 · Esc 菜单</p>
+      <p class="help only-touch">点地面走过去 · 点人物交谈 · 点物件互动 · 建议打开声音</p>
+      <p class="help only-mouse">WASD/方向键移动,或用鼠标点击 · E 交互 · G 目标 · J 日记 · P 人物 · T 加速 · Esc 菜单</p>
       <p class="help dim">没有对错评分。你的每个选择都会被人看到、记住。</p>
     </div>
   </div>

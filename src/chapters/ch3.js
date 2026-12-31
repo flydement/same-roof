@@ -485,8 +485,23 @@ function summary(s) {
   return sec;
 }
 
+function tasks(s) {
+  const f = s.flags;
+  const need = tenants(s).length + 1;
+  const got = ['you', 'lin', 'chen', 'jiang'].filter((id) => f['c3_sign_' + id]).length;
+  return [
+    { text: '看走廊里的公告栏', done: !!f.c3_notice },
+    { text: '在电脑上起草联名信', done: !!f.c3_draft },
+    { text: `请邻居签名(${got}/${need})`, done: got >= need, hint: '起草后,和邻居交谈就能请他们签名。信任太低的人不会签。' },
+    { text: '周三 19:00 参加走廊里的住户会议', done: !!f.c3_meeting },
+    { text: '周五 18:00 周姨递交联名信', done: !!f.c3_sigs },
+    { text: '周日 18:30 后上床,结束这一章', done: false },
+  ];
+}
+
 export default {
   id: 3,
+  tasks,
   season: '秋',
   title: '第三章 · 秋 · 加租之周',
   roster,

@@ -494,8 +494,22 @@ function summary(s) {
   return sec;
 }
 
+function tasks(s) {
+  const f = s.flags;
+  const guests = attendees(s).length - 1;
+  return [
+    { text: `邀请客人(已答应 ${guests} 人)`, done: guests >= 1, hint: '和楼里的人交谈邀请;已经搬走的人,用家里的电话打过去。' },
+    { text: '周二、周四晚上 20:00 接家里的电话', done: !!(f.c4_call_2 && f.c4_call_4) },
+    { text: '周四到周六,去厨房采购食材', done: !!f.c4_shop },
+    { text: '周六 18:30 前在厨房备菜', done: !!f.c4_cook },
+    { text: '周六 19:00 后在厨房开席', done: !!f.c4_dinner && f.c4_dinner !== 'skipped' },
+    { text: '周日中午接妈妈的电话,决定去留', done: !!f.c4_home },
+  ];
+}
+
 export default {
   id: 4,
+  tasks,
   season: '冬',
   title: '第四章 · 冬 · 年夜饭',
   roster,
